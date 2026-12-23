@@ -6,6 +6,7 @@ Features:
 - Variables (`r = 4.5`)
 - Functions (`f(r) = r^2 + 1`, `sin(x)`, `sqrt(x)`)
 - Line references (`$2`, `ans`)
+- Comments (`# this is a comment`)
 - Degrees/radians, several number formats, fractions, light and dark themes
 - Named worksheets saved in your browser, with JSON export and import
 - Optional sync across devices through **your own private GitHub repository**
