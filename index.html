@@ -1,0 +1,1174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://api.github.com; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chaincalc</title>
+<meta name="claude:search" content="A scientific calculator with a list of chained expression lines, typeset previews, variables, functions and an on-screen keypad. Worksheets with their settings can be saved, reopened, edited, exported and imported. A line-by-line notebook calculator in light and dark themes.">
+<style>
+:root{--bg:#f4f5f2;--card:#fff;--ink:#1c2321;--mute:#6b746f;--line:#dde1db;--key:#fff;--key2:#e8ebe5;--acc:#0f766e;--accInk:#fff;--accSoft:#e0f1ee;--err:#a8451f;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#121615;--card:#1b201f;--ink:#e8ece9;--mute:#97a19c;--line:#2e3533;--key:#272e2c;--key2:#1f2523;--acc:#2dd4bf;--accInk:#06211d;--accSoft:#16332f;--err:#f0a07c;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#121615;--card:#1b201f;--ink:#e8ece9;--mute:#97a19c;--line:#2e3533;--key:#272e2c;--key2:#1f2523;--acc:#2dd4bf;--accInk:#06211d;--accSoft:#16332f;--err:#f0a07c;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;display:flex;height:100vh;height:100dvh;overflow:hidden}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--key);border-radius:7px;padding:6px 11px;touch-action:manipulation}
+button:hover{border-color:var(--acc)}
+button:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+button.primary{background:var(--acc);border-color:var(--acc);color:var(--accInk);font-weight:600}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#side{width:250px;flex:none;border-right:1px solid var(--line);background:var(--card);display:flex;flex-direction:column;min-height:0}
+#side header{padding:11px 12px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line)}
+#side h1{font-size:16px;margin:0;letter-spacing:-.02em}
+#sheetList{list-style:none;margin:0;padding:6px;overflow:auto;flex:1}
+#sheetList li{display:flex;gap:4px;margin-bottom:2px}
+#sheetList .open{flex:1;min-width:0;text-align:left;border-color:transparent;background:none}
+#sheetList .open b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+#sheetList .open small{color:var(--mute)}
+#sheetList li.cur .open{background:var(--accSoft)}
+#sheetList .del{border-color:transparent;background:none;color:var(--mute)}
+#sheetList .del.sure{color:var(--err);border-color:var(--err)}
+#sheetList p{color:var(--mute);padding:4px 8px;margin:0}
+#side footer{border-top:1px solid var(--line);padding:10px;display:flex;flex-wrap:wrap;gap:6px}
+#side footer button{font-size:12px}
+#storeNote{width:100%;font-size:12px;color:var(--mute)}
+#scrim{display:none}
+@media (max-width:860px){
+ #side{position:fixed;z-index:20;inset:0 auto 0 0;width:min(290px,86vw);transform:translateX(-102%);transition:transform .18s}
+ body.drawer #side{transform:none}
+ body.drawer #scrim{display:block;position:fixed;inset:0;z-index:19;background:#0006}
+}
+@media (min-width:861px){#menuBtn,#closeSide{display:none}}
+</style>
+<aside id="side" aria-label="Saved worksheets">
+ <header><h1>Chaincalc</h1><span><button id="newBtn">+ New</button> <button id="closeSide" aria-label="Close list">✕</button></span></header>
+ <ul id="sheetList"></ul>
+ <footer>
+  <button id="dupBtn">Save copy</button><button id="expOne">Export this</button><button id="expAll">Export all</button><button id="impBtn">Import</button><button id="ghBtn" hidden>GitHub sync</button><button id="copyText">Copy as text</button>
+  <input type="file" id="impFile" accept=".json,application/json" hidden>
+  <div id="storeNote">Saved worksheets stay in this browser.</div>
+ </footer>
+</aside>
+<div id="scrim"></div>
+
+<style>
+main{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0}
+#top{display:flex;gap:6px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line);background:var(--card)}
+#name{flex:1;min-width:0;border:1px solid transparent;border-radius:7px;background:none;font-size:16px;font-weight:600;padding:4px 8px}
+#name:hover{border-color:var(--line)}
+#name:focus{outline:2px solid var(--acc)}
+#dirty{font-size:12px;color:var(--mute);white-space:nowrap}
+#cfg{display:flex;flex-wrap:wrap;gap:8px 16px;padding:10px 14px;background:var(--card);border-bottom:1px solid var(--line);align-items:center}
+#cfg label{display:flex;gap:6px;align-items:center}
+#cfg select,#cfg input[type=number]{background:var(--key);border:1px solid var(--line);border-radius:6px;padding:3px 6px}
+#cfg input[type=number]{width:62px}
+@media (max-width:520px){#dirty,#copyBtn{display:none}#top{padding:6px}}
+</style>
+<main>
+ <div id="top">
+  <button id="menuBtn" aria-label="Saved worksheets">☰</button>
+  <input id="name" aria-label="Worksheet name" maxlength="80" autocomplete="off">
+  <span id="dirty" role="status"></span>
+  <button id="saveBtn" class="primary" title="Save (Ctrl/⌘ S)">Save</button>
+  <button id="copyBtn" title="Save as a new worksheet">Save copy</button>
+  <button id="cfgBtn" aria-expanded="false" aria-label="Settings">⚙</button>
+ </div>
+ <div id="cfg" hidden>
+  <label>Angles <select id="cAngle"><option value="deg">Degrees</option><option value="rad">Radians</option></select></label>
+  <label>Notation <select id="cFormat"><option value="auto">Auto</option><option value="fixed">Fixed decimals</option><option value="sci">Scientific</option><option value="eng">Engineering</option></select></label>
+  <label><span id="cDigitsLbl">Significant digits</span> <input type="number" id="cDigits" min="0" max="15"></label>
+  <label><input type="checkbox" id="cFrac"> Show fractions</label>
+  <label><input type="checkbox" id="cGroup"> Thousands separators</label>
+  <label>Theme <select id="cTheme"><option value="">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+ </div>
+
+<style>
+#scroll{flex:1;overflow:auto;min-height:90px}
+#lines{list-style:none;margin:0;padding:0}
+.row{display:grid;grid-template-columns:38px minmax(0,1fr);position:relative;min-height:48px;background:var(--card);border-bottom:1px solid var(--line);align-items:stretch}
+.num{border:0;border-right:1px solid var(--line);border-radius:0;background:var(--key2);color:var(--mute);font-size:12px;padding:8px 0 0;display:flex;justify-content:center;align-items:flex-start}
+.row.focus .num{background:var(--acc);color:var(--accInk)}
+.body{padding:7px 10px 8px;min-width:0}
+.src{width:100%;border:0;outline:0;background:none;font:16px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;padding:0}
+.src::placeholder{color:var(--mute);opacity:.7;font-family:system-ui,sans-serif;font-size:14px}
+.row.note .src{font-family:system-ui,sans-serif;font-weight:700;color:var(--mute)}
+.pretty{font:19px/1.5 "Cambria Math","STIX Two Math",Georgia,serif;overflow-x:auto;overflow-y:hidden;white-space:nowrap;padding:3px 0;cursor:text}
+.line2{display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px}
+.line2>.pretty{min-width:0;max-width:100%}
+.out{margin-left:auto;max-width:100%;display:flex;justify-content:flex-end;align-items:baseline;flex-wrap:wrap;gap:4px 10px;margin-top:2px}
+.res{font:600 18px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--accSoft);border:1px solid transparent;border-radius:6px;padding:1px 9px;max-width:100%;overflow-wrap:anywhere;text-align:right}
+.res sup{font-size:.68em}
+.frac-res{color:var(--mute)}
+.err{color:var(--err);font-size:13px;text-align:right}
+.tools{position:absolute;top:5px;right:5px;display:flex;visibility:hidden}
+.src{padding-right:84px!important}
+.row:hover .tools,.row.focus .tools{visibility:visible}
+.tools button{border:0;background:none;color:var(--mute);padding:3px 7px;font-size:12px}
+.tools button:hover{color:var(--acc)}
+.pretty i{font-style:italic}
+.pretty .op{padding:0 .22em}
+.pretty sup{font-size:.7em;vertical-align:.65em;line-height:0}
+.pretty sub{font-size:.65em;line-height:0}
+.pretty .fr{display:inline-flex;flex-direction:column;vertical-align:middle;text-align:center;font-size:.88em;line-height:1.3;margin:0 .12em}
+.pretty .fr>span:first-child{border-bottom:1.5px solid currentColor;padding:0 .25em}
+.pretty .fr>span:last-child{padding:0 .25em}
+.pretty .rad{display:inline-block;border-top:1.5px solid currentColor;padding:0 .15em;line-height:1.3}
+.pretty .ref{font:600 12px system-ui,sans-serif;background:var(--key2);border:1px solid var(--line);border-radius:5px;padding:0 5px;vertical-align:.15em}
+#addRow{width:100%;border:0;border-radius:0;background:none;color:var(--mute);text-align:left;padding:10px 48px}
+#help{padding:6px 14px 16px;color:var(--mute);font-size:12.5px}
+#help code{font-family:ui-monospace,Menlo,Consolas,monospace;color:var(--ink)}
+</style>
+ <div id="scroll">
+  <ol id="lines"></ol>
+  <button id="addRow">+ Add line</button>
+  <details id="help"><summary>How lines chain together</summary>
+   <p><code>ans</code> is the previous result. <code>$2</code> is the result of line 2 (tap a line number to insert it). References follow their line when you move or delete lines.</p>
+   <p>Name values with <code>r = 4.5</code> or <code>x_1 = 3</code>, define functions with <code>f(x) = x^2 + 1</code>. A line can only use names defined above it.</p>
+   <p>Start a line with <code>#</code> to write a note. Type <code>sqrt</code>, <code>pi</code>, <code>theta</code>, <code>|x|</code>, <code>5!</code>, <code>20% of 80</code>, <code>1.5E6</code>, <code>log_2(8)</code>.</p>
+   <p>Keys: Enter adds a line, ↑ ↓ move between lines, Alt ↑ ↓ reorders, Ctrl/⌘ Z undoes, Ctrl/⌘ S saves.</p>
+  </details>
+ </div>
+
+<style>
+#pad{background:var(--key2);border-top:1px solid var(--line);padding:6px 6px calc(6px + env(safe-area-inset-bottom));flex:none}
+#padbar{display:flex;gap:5px;flex-wrap:wrap;align-items:center;max-width:780px;margin:0 auto}
+#padbar button{padding:4px 9px;font-size:13px}
+#padbar .on{background:var(--ink);color:var(--card);border-color:var(--ink)}
+#padbar .gap{flex:1}
+#keys{display:grid;gap:4px;max-width:780px;margin:6px auto 0;max-height:40vh;overflow:auto}
+#keys button{padding:0;height:40px;min-width:0;font-size:15px;overflow:hidden;white-space:nowrap}
+#keys.main{grid-template-columns:repeat(9,minmax(0,1fr))}
+#keys.fn{grid-template-columns:repeat(5,minmax(0,1fr))}
+#keys.abc{grid-template-columns:repeat(8,minmax(0,1fr))}
+#keys .d{font-size:18px;font-weight:600}
+#keys .o{background:var(--accSoft);font-size:18px}
+#keys .go{background:var(--acc);color:var(--accInk);border-color:var(--acc)}
+@media (max-height:620px){#keys button{height:32px}}
+@media (max-width:420px){#padbar{gap:3px}#padbar button{padding:4px 7px}#padbar .gap{flex:1 0 0}#padBtn{font-size:0!important}#padBtn::after{content:"⌄";font-size:15px}#padBtn[aria-expanded=false]::after{content:"⌃"}#keys.fn{max-height:44vh}#keys.fn button{height:33px}#keys button{font-size:13px}#keys .d,#keys .o{font-size:17px}}
+</style>
+ <div id="pad">
+  <div id="padbar">
+   <button data-tab="main" class="on">123</button><button data-tab="fn">f(x)</button><button data-tab="abc">abc</button>
+   <span class="gap"></span>
+   <button data-angle="deg">DEG</button><button data-angle="rad">RAD</button>
+   <span class="gap"></span>
+   <button id="undoBtn" aria-label="Undo" title="Undo">↶</button><button id="redoBtn" aria-label="Redo" title="Redo">↷</button>
+   <button id="kbBtn" hidden aria-label="Use phone keyboard">⌨</button>
+   <button id="padBtn" aria-expanded="true">Hide keys</button>
+  </div>
+  <div id="keys" class="main"></div>
+ </div>
+</main>
+
+<style>
+dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);padding:18px;max-width:340px}
+dialog::backdrop{background:#0007}
+dialog p{margin:0 0 14px}
+dialog div{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+#toast{position:fixed;left:50%;top:60px;transform:translateX(-50%);background:var(--ink);color:var(--card);padding:7px 14px;border-radius:8px;z-index:30;max-width:90vw}
+</style>
+<dialog id="ask"><form method="dialog"><p>You have unsaved changes to this worksheet.</p><div><button value="cancel">Cancel</button><button value="discard">Discard</button><button value="save" class="primary">Save</button></div></form></dialog>
+<style>
+#ghDlg,#clash{width:min(340px,92vw)}
+#ghDlg label{display:block;margin-bottom:10px}
+#ghDlg input{display:block;width:100%;margin-top:3px;background:var(--key);border:1px solid var(--line);border-radius:7px;padding:6px 8px}
+#ghDlg small{display:block;color:var(--mute);margin-bottom:12px}
+</style>
+<dialog id="ghDlg"><form method="dialog">
+ <label>Data repository<input id="ghRepo" placeholder="owner/chaincalc-data" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+ <label>Fine-grained token<input id="ghToken" type="password" autocomplete="off" spellcheck="false"></label>
+ <label>Branch (blank for default)<input id="ghBranch" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+ <small>The token is stored in this browser only. Give it Contents read and write on the data repository and nothing else.</small>
+ <div><button value="off" id="ghOff">Disconnect</button><button value="cancel">Cancel</button><button value="save" class="primary">Save and sync</button></div>
+</form></dialog>
+<dialog id="clash"><form method="dialog"><p></p><div><button value="mine">Keep this device’s</button><button value="theirs">Keep GitHub’s</button><button value="both" class="primary">Keep both</button></div></form></dialog>
+<div id="toast" role="status" hidden></div>
+
+<script id="engine">
+const Engine = (() => {
+  const GREEK = {theta:'θ',alpha:'α',beta:'β',gamma:'γ',delta:'δ',lambda:'λ',mu:'μ',sigma:'σ',phi:'φ',omega:'ω'};
+  const CONSTS = {pi:Math.PI, 'π':Math.PI, e:Math.E, tau:2*Math.PI, 'τ':2*Math.PI};
+  const TRIG = ['sin','cos','tan','csc','sec','cot'];
+  const INV = ['asin','acos','atan','acsc','asec','acot'];
+  const HYP = ['sinh','cosh','tanh','asinh','acosh','atanh'];
+  const FN = [...TRIG,...INV,...HYP,...INV.map(n=>'arc'+n.slice(1)),'ln','log','exp','sqrt','cbrt','nthroot','root','abs','floor','ceil','round','sign','min','max','mean','median','total','stdev','stdevp','var','nCr','nPr','gcd','lcm','mod'];
+  const WORDS = [...FN,'ans','pi','tau',...Object.keys(GREEK)].sort((a,b)=>b.length-a.length);
+  const fail = m => { throw new Error(m); };
+
+  function tokenize(s){
+    const t=[]; let i=0;
+    const SYM={'×':'*','·':'*','÷':'/','−':'-','–':'-','{':'(','}':')','[':'(',']':')'};
+    while(i<s.length){
+      let c=s[i];
+      if(/\s/.test(c)){i++;continue;}
+      const rest=s.slice(i);
+      let m=rest.match(/^(\d+(\.\d*)?|\.\d+)(E[+-]?\d+)?/);
+      if(m){t.push({k:'num',v:Number(m[0]),s:m[0]});i+=m[0].length;continue;}
+      if(c==='$'){
+        m=rest.match(/^\$(\d+|\?)/); if(!m) fail('Put a line number after $');
+        if(m[1]==='?') fail('This used a line that was deleted');
+        t.push({k:'ref',v:Number(m[1])});i+=m[0].length;continue;
+      }
+      if(/[A-Za-zα-ωθπτ]/.test(c)){
+        if(rest.startsWith('of') && t.length && t[t.length-1].v==='%'){t.push({k:'of'});i+=2;continue;}
+        let w=WORDS.find(w=>rest.startsWith(w)) || c;
+        i+=w.length;
+        if(w==='ans'){t.push({k:'ans'});continue;}
+        if(FN.includes(w)){
+          const tk={k:'fn',v:w.replace(/^arc/,'a')};
+          if(w==='log' && s[i]==='_'){
+            const b=s.slice(i+1).match(/^(\d+(\.\d*)?|\{[^}]*\}|[A-Za-z])/);
+            if(!b) fail('Put a base after log_');
+            tk.base=b[0].replace(/[{}]/g,''); i+=1+b[0].length;
+          }
+          t.push(tk);continue;
+        }
+        let name=GREEK[w]||w; if(w==='pi')name='π'; if(w==='tau')name='τ';
+        if(s[i]==='_'){
+          const b=s.slice(i+1).match(/^(\{[A-Za-z0-9]+\}|[A-Za-z0-9]+)/);
+          if(!b) fail('Put a letter or number after _');
+          name+='_'+b[0].replace(/[{}]/g,''); i+=1+b[0].length;
+        }
+        t.push({k:'id',v:name});continue;
+      }
+      if(c==='²'||c==='³'){t.push({k:'op',v:'^'},{k:'num',v:c==='²'?2:3,s:c==='²'?'2':'3'});i++;continue;}
+      c=SYM[c]||c;
+      if('+-*/^!%°(),|=√'.includes(c)){t.push({k:'op',v:c});i++;continue;}
+      fail('Unexpected “'+c+'”');
+    }
+    return t;
+  }
+
+  function parse(tokens, funcs){
+    let p=0, absDepth=0, nest=0;
+    const peek=()=>tokens[p];
+    const isOp=v=>peek() && peek().k==='op' && peek().v===v;
+    const eat=v=>isOp(v)?(p++,true):false;
+    const startsPrimary=()=>{const t=peek(); if(!t)return false; return ['num','id','fn','ans','ref'].includes(t.k) || (t.k==='op' && (t.v==='('||t.v==='√'||(t.v==='|'&&absDepth===0)));};
+    function expr(){
+      let l=term();
+      while(isOp('+')||isOp('-')){const op=tokens[p++].v; l={t:'bin',op,l,r:term()};}
+      return l;
+    }
+    function term(){
+      let l=unary();
+      for(;;){
+        if(isOp('*')||isOp('/')){const op=tokens[p++].v; l={t:'bin',op,l,r:unary()};}
+        else if(peek()&&peek().k==='of'){p++; l={t:'bin',op:'of',l,r:unary()};}
+        else if(startsPrimary()){
+          if(peek().k==='num' && (l.t==='num'||(l.t==='bin'&&l.imp&&l.r.t==='num'))) fail('Missing an operator between numbers');
+          l={t:'bin',op:'*',imp:true,l,r:power()};
+        } else return l;
+      }
+    }
+    function unary(){
+      if(++nest>200) fail('Too deeply nested');
+      let n;
+      if(eat('-')) n={t:'neg',a:unary()};
+      else if(eat('+')) n=unary();
+      else n=power();
+      nest--; return n;
+    }
+    function power(){
+      const b=postfix();
+      if(eat('^')) return {t:'pow',l:b,r:unary()};
+      return b;
+    }
+    function postfix(){
+      let n=primary();
+      for(;;){
+        if(eat('!')) n={t:'post',op:'!',a:n};
+        else if(eat('%')) n={t:'post',op:'%',a:n};
+        else if(eat('°')) n={t:'post',op:'°',a:n};
+        else return n;
+      }
+    }
+    // Missing closing brackets at the end of a line are filled in.
+    function close(){ if(!eat(')') && peek()) fail('Missing )'); }
+    function args(){
+      const d=absDepth; absDepth=0; const a=[];
+      if(!isOp(')') && peek()){ do a.push(expr()); while(eat(',')); }
+      close(); absDepth=d; return a;
+    }
+    function primary(){
+      const t=peek(); if(!t) fail('Incomplete expression'); p++;
+      if(t.k==='num') return {t:'num',v:t.v,s:t.s};
+      if(t.k==='ans') return {t:'ans'};
+      if(t.k==='ref') return {t:'ref',n:t.v};
+      if(t.k==='id'){
+        if(Object.hasOwn(CONSTS,t.v)) return {t:'const',v:t.v};
+        if(funcs.has(t.v) && eat('(')) return {t:'user',name:t.v,args:args()};
+        return {t:'var',name:t.v};
+      }
+      if(t.k==='fn') return call(t);
+      if(t.v==='('){const d=absDepth;absDepth=0;const a=expr();close();absDepth=d;return {t:'group',a};}
+      if(t.v==='|'){absDepth++;const a=expr();if(!eat('|')&&peek()) fail('Missing |');absDepth--;return {t:'abs',a};}
+      if(t.v==='√') return {t:'call',fn:'sqrt',args:[strip(power())]};
+      fail(t.v===')'?'Extra ) or empty brackets':'Unexpected “'+t.v+'”');
+    }
+    function call(t){
+      const n={t:'call',fn:t.v,args:[]};
+      if(t.base!==undefined) n.base=/^[\d.]+$/.test(t.base)?{t:'num',v:Number(t.base),s:t.base}:(Object.hasOwn(CONSTS,t.base)?{t:'const',v:t.base}:{t:'var',name:t.base});
+      if(eat('^')){
+        const pw=unary();
+        if(TRIG.includes(n.fn) && pw.t==='neg' && pw.a.t==='num' && pw.a.v===1) n.fn='a'+n.fn; else n.power=pw;
+      }
+      if(eat('(')) n.args=args();
+      else {
+        if(!startsPrimary() && !isOp('-')) fail(t.v+' needs a value');
+        let a=unary();
+        while(startsPrimary() && peek().k!=='fn' && !isOp('|')) a={t:'bin',op:'*',imp:true,l:a,r:power()};
+        n.args=[a];
+      }
+      return n;
+    }
+    const n=expr();
+    if(p<tokens.length) fail(isOp(')')?'Extra )':isOp(',')?'Unexpected comma':isOp('=')?'Only one = per line':'Could not read this line');
+    return n;
+  }
+  const strip = n => n.t==='group'?n.a:n;
+
+  function gamma(x){
+    if(x<0.5) return Math.PI/(Math.sin(Math.PI*x)*gamma(1-x));
+    x-=1; const c=[0.99999999999980993,676.5203681218851,-1259.1392167224028,771.32342877765313,-176.61502916214059,12.507343278686905,-0.13857109526572012,9.9843695780195716e-6,1.5056327351493116e-7];
+    let a=c[0]; for(let i=1;i<9;i++)a+=c[i]/(x+i);
+    const t=x+7.5; return Math.sqrt(2*Math.PI)*Math.pow(t,x+0.5)*Math.exp(-t)*a;
+  }
+  function factorial(n){
+    if(Number.isInteger(n)){ if(n<0) fail('Factorial of a negative integer is undefined'); if(n>170) fail('Too large'); let r=1; for(let i=2;i<=n;i++)r*=i; return r; }
+    return gamma(n+1);
+  }
+  function choose(n,k,ordered){
+    if(!Number.isInteger(n)||!Number.isInteger(k)||n<0||k<0) fail('nCr and nPr need whole numbers');
+    if(k>n) return 0;
+    if(!ordered) k=Math.min(k,n-k);
+    let r=1;
+    for(let i=0;i<k;i++){ r=ordered?r*(n-i):r*(n-i)/(i+1); if(!isFinite(r)) fail('Too large'); }
+    return Math.round(r);
+  }
+  function fraction(x,maxDen){
+    if(!isFinite(x)) return null;
+    let a=Math.abs(x),h0=0,h1=1,k0=1,k1=0,b=a;
+    for(let i=0;i<40;i++){
+      const q=Math.floor(b), h=q*h1+h0, k=q*k1+k0;
+      if(k>maxDen) return null;
+      if(Math.abs(a-h/k)<=1e-12*Math.max(1e-3,a)) return [x<0?-h:h,k];
+      h0=h1;h1=h;k0=k1;k1=k; b=1/(b-q);
+    }
+    return null;
+  }
+  function pow(a,b){
+    if(a<0 && !Number.isInteger(b)){
+      const f=fraction(b,999);
+      if(f && f[1]%2===1) return (Math.abs(f[0])%2?-1:1)*Math.pow(-a,b);
+      fail('Not a real number');
+    }
+    return Math.pow(a,b);
+  }
+  function gcd(a,b){a=Math.abs(a);b=Math.abs(b);while(b)[a,b]=[b,a%b];return a;}
+  const sum=a=>a.reduce((x,y)=>x+y,0);
+  function variance(a,pop){ if(a.length<(pop?1:2)) fail('Needs more values'); const m=sum(a)/a.length; return sum(a.map(v=>(v-m)**2))/(a.length-(pop?0:1)); }
+
+  function apply(fn,a,base,angle){
+    const k=angle==='deg'?Math.PI/180:1;
+    const one=()=>{ if(a.length!==1) fail(fn+' takes one value'); return a[0]; };
+    const two=()=>{ if(a.length!==2) fail(fn+' takes two values'); return a; };
+    const many=()=>{ if(!a.length) fail(fn+' needs at least one value'); return a; };
+    const ints=()=>{ many(); if(!a.every(Number.isInteger)) fail(fn+' needs whole numbers'); return a; };
+    const zap=v=>Math.abs(v)<1e-15?0:v;
+    if(TRIG.includes(fn)){
+      const x=one()*k, s=zap(Math.sin(x)), c=zap(Math.cos(x));
+      const div=(n,d)=>{ if(d===0) fail('Undefined at this angle'); return n/d; };
+      if(Math.abs(x)<1e-7){ if(fn==='sin'||fn==='tan') return fn==='sin'?Math.sin(x):Math.tan(x); }
+      return {sin:()=>s,cos:()=>c,tan:()=>div(s,c),csc:()=>div(1,s),sec:()=>div(1,c),cot:()=>div(c,s)}[fn]();
+    }
+    if(INV.includes(fn)){
+      const x=one();
+      const r={asin:()=>Math.asin(x),acos:()=>Math.acos(x),atan:()=>Math.atan(x),acsc:()=>Math.asin(1/x),asec:()=>Math.acos(1/x),acot:()=>Math.PI/2-Math.atan(x)}[fn]();
+      return r/k;
+    }
+    if(HYP.includes(fn)) return Math[fn](one());
+    switch(fn){
+      case 'ln': return Math.log(one());
+      case 'log': if(a.length===2) return Math.log(a[1])/Math.log(a[0]); return base===undefined?Math.log10(one()):Math.log(one())/Math.log(base);
+      case 'exp': return Math.exp(one());
+      case 'sqrt': return Math.sqrt(one());
+      case 'cbrt': return Math.cbrt(one());
+      case 'nthroot': case 'root': {
+        const [n,x]=two();
+        if(x<0 && Number.isInteger(n) && Math.abs(n)%2===1) return -Math.pow(-x,1/n);
+        const r=Math.pow(x,1/n), w=Math.round(r);
+        return Math.pow(w,n)===x?w:r;
+      }
+      case 'abs': return Math.abs(one());
+      case 'floor': return Math.floor(one());
+      case 'ceil': return Math.ceil(one());
+      case 'round': { if(a.length===2){const m=10**a[1];return Math.round(a[0]*m)/m;} return Math.round(one()); }
+      case 'sign': return Math.sign(one());
+      case 'min': return Math.min(...many());
+      case 'max': return Math.max(...many());
+      case 'total': return sum(many());
+      case 'mean': return sum(many())/a.length;
+      case 'median': { const s=[...many()].sort((x,y)=>x-y), m=s.length>>1; return s.length%2?s[m]:(s[m-1]+s[m])/2; }
+      case 'var': return variance(a,false);
+      case 'stdev': return Math.sqrt(variance(a,false));
+      case 'stdevp': return Math.sqrt(variance(a,true));
+      case 'nCr': return choose(...two(),false);
+      case 'nPr': return choose(...two(),true);
+      case 'gcd': return ints().reduce(gcd);
+      case 'lcm': return ints().reduce((x,y)=>x&&y?Math.abs(x/gcd(x,y)*y):0);
+      case 'mod': { const [x,y]=two(); return ((x%y)+y)%y; }
+    }
+    fail('Unknown function');
+  }
+
+  function ev(n,s){
+    switch(n.t){
+      case 'num': return n.v;
+      case 'const': return CONSTS[n.v];
+      case 'group': return ev(n.a,s);
+      case 'abs': return Math.abs(ev(n.a,s));
+      case 'neg': return -ev(n.a,s);
+      case 'ans': if(s.ans===null) fail('There is no previous result yet'); return s.ans;
+      case 'ref':
+        if(n.n>s.results.length||n.n<1) fail('$'+n.n+' must point to a line above');
+        if(s.results[n.n-1]===null) fail('Line '+n.n+' has no result');
+        return s.results[n.n-1];
+      case 'var':
+        if(s.vars.has(n.name)) return s.vars.get(n.name);
+        fail(n.name+(s.later.has(n.name)?' is defined further down. Move that line up':' is not defined'));
+      case 'post': {
+        const a=ev(n.a,s);
+        if(n.op==='!') return factorial(a);
+        if(n.op==='%') return a/100;
+        return s.angle==='deg'?a:a*Math.PI/180;
+      }
+      case 'bin': {
+        const a=ev(n.l,s), b=ev(n.r,s);
+        let r;
+        if(n.op==='+'||n.op==='-'){ r=n.op==='+'?a+b:a-b; if(Math.abs(r)<=1e-15*Math.max(Math.abs(a),Math.abs(b))) r=0; return r; }
+        if(n.op==='/'){ if(b===0) fail('Cannot divide by zero'); return a/b; }
+        return a*b;
+      }
+      case 'pow': return pow(ev(n.l,s),ev(n.r,s));
+      case 'call': {
+        const r=apply(n.fn,n.args.map(x=>ev(x,s)),n.base?ev(n.base,s):undefined,s.angle);
+        return n.power?pow(r,ev(n.power,s)):r;
+      }
+      case 'user': {
+        const f=s.funcs.get(n.name);
+        if(n.args.length!==f.params.length) fail(n.name+' takes '+f.params.length+' value'+(f.params.length>1?'s':''));
+        const vars=new Map(f.scope.vars);
+        n.args.forEach((a,i)=>vars.set(f.params[i],ev(a,s)));
+        if(++s.budget.n>5000) fail('Too much work for one line');
+        return ev(f.body,{...f.scope,vars,budget:s.budget});
+      }
+    }
+  }
+
+  const finite=v=>{ if(Number.isNaN(v)) fail('Undefined (not a real number)'); if(!isFinite(v)) fail('Too large or undefined'); return v||0; };
+
+  function definition(tokens){
+    const eq=tokens.findIndex(t=>t.v==='=');
+    if(eq<0) return {rhs:tokens};
+    const l=tokens.slice(0,eq), rhs=tokens.slice(eq+1);
+    const bad='Left of = must be a name like a, x_1 or f(x)';
+    if(!l.length||l[0].k!=='id') fail(bad);
+    if(Object.hasOwn(CONSTS,l[0].v)) fail(l[0].v+' is a constant and cannot be redefined');
+    if(l.length===1) return {name:l[0].v,rhs};
+    if(l[1].v!=='('||l[l.length-1].v!==')') fail(bad);
+    const inner=l.slice(2,-1), params=[];
+    inner.forEach((t,i)=>{ if(i%2===0){ if(t.k!=='id'||Object.hasOwn(CONSTS,t.v)) fail(bad); params.push(t.v);} else if(t.v!==',') fail(bad); });
+    if(!params.length||inner.length%2===0) fail(bad);
+    return {name:l[0].v,params,rhs};
+  }
+
+  // Evaluate every line from top to bottom.
+  function run(lines, angle){
+    const vars=new Map(), funcs=new Map(), results=[];
+    let ans=null;
+    const names=lines.map(l=>(l.split('#')[0].match(/^\s*([A-Za-zα-ωθ](?:_\{?[A-Za-z0-9]+\}?)?)\s*(\([^)=]*\))?\s*=/)||[])[1]).map(n=>n&&(GREEK[n]||n.replace(/[{}]/g,'')));
+    return lines.map((line,i)=>{
+      const out={value:null};
+      const hash=line.indexOf('#');
+      const src=(hash<0?line:line.slice(0,hash)).trim();
+      if(hash>=0) out.comment=line.slice(hash+1).trim();
+      if(!src){ results.push(null); out.empty=true; return out; }
+      try{
+        const d=definition(tokenize(src));
+        if(!d.rhs.length) fail('Nothing after =');
+        const s={vars,funcs,results,ans,angle,later:new Set(names.slice(i+1)),budget:{n:0}};
+        if(d.params){
+          const node=parse(d.rhs,funcs);
+          out.ast=node; out.lhs={name:d.name,params:d.params};
+          const known=new Set(vars.keys()); d.params.forEach(p=>known.add(p));
+          (function check(n){ if(!n||typeof n!=='object')return; if(n.t==='var'&&!known.has(n.name)) fail(n.name+' is not defined'); Object.values(n).forEach(check); })(node);
+          funcs.set(d.name,{params:d.params,body:node,scope:{vars:new Map(vars),funcs:new Map(funcs),results:[...results],ans,angle,later:s.later}});
+          vars.delete(d.name); out.defined=true;
+        } else {
+          const node=parse(d.rhs,funcs);
+          out.ast=node; if(d.name) out.lhs={name:d.name};
+          const v=finite(ev(node,s));
+          out.value=v; ans=v;
+          if(d.name){ vars.set(d.name,v); funcs.delete(d.name); out.trivial=node.t==='num'; }
+        }
+      }catch(e){
+        out.error=e instanceof RangeError?'Too much work for one line':e.message;
+      }
+      results.push(out.value);
+      return out;
+    });
+  }
+
+  const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+  function nameHTML(n){ const [a,b]=n.split('_'); return '<i>'+esc(a)+'</i>'+(b?'<sub>'+esc(b)+'</sub>':''); }
+  const op=o=>'<span class="op">'+o+'</span>';
+  const paren=h=>'('+h+')';
+  function html(n){
+    switch(n.t){
+      case 'num': { const [m,x]=n.s.split('E'); return x?m+op('×')+'10<sup>'+Number(x)+'</sup>':m; }
+      case 'const': return esc(n.v==='pi'?'π':n.v);
+      case 'var': return nameHTML(n.name);
+      case 'ans': return 'ans';
+      case 'ref': return '<span class="ref">line '+n.n+'</span>';
+      case 'group': return paren(html(n.a));
+      case 'abs': return '|'+html(n.a)+'|';
+      case 'neg': return '−'+html(n.a);
+      case 'post': return html(n.a)+n.op;
+      case 'pow': return html(n.l)+'<sup>'+html(strip(n.r))+'</sup>';
+      case 'bin':
+        if(n.op==='/') return '<span class="fr"><span>'+html(strip(n.l))+'</span><span>'+html(strip(n.r))+'</span></span>';
+        if(n.op==='of') return html(n.l)+op('of')+html(n.r);
+        if(n.op==='*'){
+          const digit=m=>m.t==='num'||(m.t==='pow'&&digit(m.l));
+          return html(n.l)+(n.imp&&!digit(n.r)?'':op('×'))+html(n.r);
+        }
+        return html(n.l)+op(n.op==='-'?'−':'+')+html(n.r);
+      case 'user': return nameHTML(n.name)+paren(n.args.map(html).join(', '));
+      case 'call': {
+        const pw=n.power?'<sup>'+html(strip(n.power))+'</sup>':'';
+        const a=n.args;
+        if(n.fn==='sqrt'&&a.length===1) return '√<span class="rad">'+html(strip(a[0]))+'</span>'+pw;
+        if(n.fn==='cbrt'&&a.length===1) return '<sup>3</sup>√<span class="rad">'+html(strip(a[0]))+'</span>'+pw;
+        if((n.fn==='nthroot'||n.fn==='root')&&a.length===2) return '<sup>'+html(a[0])+'</sup>√<span class="rad">'+html(a[1])+'</span>'+pw;
+        if(n.fn==='abs'&&a.length===1) return '|'+html(a[0])+'|'+pw;
+        const nm=INV.includes(n.fn)?n.fn.slice(1)+'<sup>−1</sup>':n.fn;
+        return nm+(n.base?'<sub>'+html(n.base)+'</sub>':'')+pw+paren(a.map(html).join(', '));
+      }
+    }
+    return '';
+  }
+  function pretty(o){
+    if(!o.ast) return '';
+    let h=html(o.ast);
+    if(o.lhs) h=nameHTML(o.lhs.name)+(o.lhs.params?paren(o.lhs.params.map(nameHTML).join(', ')):'')+op('=')+h;
+    return h;
+  }
+
+  function format(v,c){
+    const d=Math.max(0,Math.min(15,c.digits|0));
+    const group=s=>{ if(!c.group) return s; const [a,b]=s.split('.'); return a.replace(/\B(?=(\d{3})+(?!\d))/g,',')+(b===undefined?'':'.'+b); };
+    const trim=s=>s.includes('.')?s.replace(/\.?0+$/,''):s;
+    const sci=(m,x)=>({text:m+'E'+x,html:m.replace('-','−')+'×10<sup>'+x+'</sup>'});
+    const plain=s=>{ const t=group(s); return {text:s,html:t.replace('-','−')}; };
+    const sig=Math.max(1,d||1);
+    if(c.format==='fixed' && Math.abs(v)<1e21){ let s=v.toFixed(Math.min(d,15)); if(/^-[0.]+$/.test(s)) s=s.slice(1); return plain(s); }
+    if(v===0) return plain('0');
+    if(c.format==='sci'){ const [m,x]=v.toExponential(Math.min(sig,15)-1).split('e'); return sci(m,Number(x)); }
+    if(c.format==='eng'){
+      const r=Number(v.toPrecision(sig)); let x=Math.floor(Number(Math.abs(r).toExponential().split('e')[1])/3)*3;
+      return sci(trim((r/10**x).toPrecision(Math.max(sig,3))),x);
+    }
+    const r=Number(v.toPrecision(Math.min(sig,15)));
+    if(Math.abs(r)>=1e15||Math.abs(r)<1e-7){ const [m,x]=r.toExponential().split('e'); return sci(m,Number(x)); }
+    let s=r.toFixed(Math.max(0,Math.min(100,Math.min(sig,15)-1-Math.floor(Math.log10(Math.abs(r))))));
+    return plain(trim(s));
+  }
+
+  return {run,pretty,format,fraction,esc};
+})();
+if(typeof module!=='undefined') module.exports=Engine;
+</script>
+
+<script>
+(() => {
+'use strict';
+const $=id=>document.getElementById(id);
+const esc=Engine.esc;
+const DEFAULT_CFG={angle:'deg',format:'auto',digits:12,fractions:true,group:false};
+const EXAMPLE={name:'Example: cylinder',lines:['# A small chain. Edit anything.','r = 4.5','h = 12','V = pi r^2 h','ans / 1000','f(x) = sqrt(x^2 + h^2)','f(r)','atan(h/r)']};
+
+const read=(k,d)=>{try{const v=localStorage.getItem(k);return v?JSON.parse(v):d;}catch{return d;}};
+const write=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true;}catch{return false;}};
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+
+function clean(s){
+  if(!s||!Array.isArray(s.lines)) return null;
+  const c=s.config||{}, cfg={...DEFAULT_CFG};
+  if(['deg','rad'].includes(c.angle)) cfg.angle=c.angle;
+  if(['auto','fixed','sci','eng'].includes(c.format)) cfg.format=c.format;
+  if(Number.isFinite(c.digits)) cfg.digits=Math.max(0,Math.min(15,Math.round(c.digits)));
+  if(typeof c.fractions==='boolean') cfg.fractions=c.fractions;
+  if(typeof c.group==='boolean') cfg.group=c.group;
+  const lines=s.lines.slice(0,500).map(l=>String(l).slice(0,1000));
+  return {id:typeof s.id==='string'&&/^[A-Za-z0-9_-]{1,60}$/.test(s.id)?s.id:null,name:String(s.name||'Untitled').slice(0,80),config:cfg,lines:lines.length?lines:[''],updated:Number(s.updated)||Date.now()};
+}
+
+/* ---------- storage: this browser first, the viewer's account when available ---------- */
+let saved=read('chaincalc.sheets',{});   // id -> sheet (+synced flag)
+let tombs=read('chaincalc.deleted',[]);
+let cloud=null;
+const persist=()=>{ if(!write('chaincalc.sheets',saved)&&!cloud) toast('This browser is blocking storage. Use Export to keep your work.'); write('chaincalc.deleted',tombs); };
+function storeNote(msg){ $('storeNote').textContent=msg; }
+const queue={};
+function push(id){
+  if(!cloud) return Promise.resolve(false);
+  // one write at a time per worksheet
+  queue[id]=(queue[id]||Promise.resolve()).then(async()=>{
+    const s=saved[id]; if(!s) return false;
+    const {synced,...data}=s;
+    try{ await cloud.doc(id).set(data); if(saved[id]&&saved[id].updated===data.updated){saved[id].synced=true;persist();} storeNote('Saved worksheets are private to your account.'); return true; }
+    catch{ storeNote('Could not reach your account. Changes are in this browser only.'); return false; }
+  });
+  return queue[id];
+}
+async function unpush(id){
+  if(!cloud) return;
+  try{ await cloud.doc(id).delete(); tombs=tombs.filter(t=>t!==id); persist(); }catch{}
+}
+async function connect(){
+  if(!(window.claude&&window.claude.use)) return;
+  try{
+    const [db,user]=await Promise.all([window.claude.use('db'),window.claude.use('user')]);
+    if(!db||!user) return;
+    const me=await user.id(); if(!me) return;
+    cloud=db.collection('data/users/'+me+'/sheets');
+    cloud.onSnapshot(snap=>{
+      const seen=new Set();
+      for(const d of snap.docs){
+        const s=clean({...d.data(),id:d.id}); if(!s) continue;
+        seen.add(d.id);
+        if(tombs.includes(d.id)){ unpush(d.id); continue; }
+        const mine=saved[d.id];
+        if(!mine||mine.synced||s.updated>=mine.updated) saved[d.id]={...s,synced:true};
+      }
+      if(!(snap.metadata&&snap.metadata.fromCache)){
+        for(const [id,s] of Object.entries(saved)){
+          if(seen.has(id)) continue;
+          if(s.synced) delete saved[id]; else push(id);
+        }
+        tombs=tombs.filter(t=>seen.has(t));
+        storeNote('Saved worksheets are private to your account.');
+      }
+      persist(); followRemote(); renderList();
+    },()=>storeNote('Could not reach your account. Changes are in this browser only.'));
+  }catch{ cloud=null; }
+}
+
+/* ---------- state ---------- */
+let cur, baseline, past=[], future=[], present, recTimer=null, focusIdx=0, outs=[];
+const content=s=>JSON.stringify([s.name,s.config,s.lines]);
+const isDirty=()=>content(cur)!==baseline;
+const state=()=>JSON.stringify({lines:cur.lines,config:cur.config});
+const blank=()=>({id:null,name:'Untitled',config:{...DEFAULT_CFG,angle:cur?cur.config.angle:'deg'},lines:['']});
+
+function load(sheet,base){
+  clearTimeout(recTimer); recTimer=null;
+  cur={id:sheet.id||null,name:sheet.name,config:{...sheet.config},lines:[...sheet.lines]};
+  baseline=base===undefined?content(cur):base;
+  past=[];future=[];present=state(); focusIdx=cur.lines.length-1;
+  $('name').value=cur.name; syncConfig(); build(); changed();
+}
+function followRemote(){
+  if(!cur.id||!saved[cur.id]||isDirty()) return;
+  const s=saved[cur.id];
+  if(content(s)!==baseline) load(s);
+}
+function saveDraft(){ write('chaincalc.draft',{cur,baseline}); }
+function record(){
+  clearTimeout(recTimer); recTimer=null;
+  const s=state();
+  if(s!==present){ past.push(present); if(past.length>200) past.shift(); present=s; future=[]; }
+  undoState();
+}
+const recordSoon=()=>{ clearTimeout(recTimer); recTimer=setTimeout(record,500); };
+function undoState(){ $('undoBtn').disabled=!past.length&&state()===present; $('redoBtn').disabled=!future.length; }
+function travel(from,to){
+  if(!from.length) return;
+  to.push(present); present=from.pop();
+  const s=JSON.parse(present); cur.lines=s.lines; cur.config=s.config;
+  syncConfig(); build(); focusLine(Math.min(focusIdx,cur.lines.length-1)); changed(); undoState();
+}
+const undo=()=>{ record(); travel(past,future); };
+const redo=()=>{ record(); travel(future,past); };
+
+function changed(){
+  evaluate();
+  $('dirty').textContent=isDirty()?'● Unsaved':(cur.id?'Saved':'');
+  $('saveBtn').textContent=isDirty()||!cur.id?'Save':'Saved ✓';
+  saveDraft(); undoState();
+}
+
+/* ---------- lines ---------- */
+const rows=()=>$('lines').children;
+const inputAt=i=>rows()[i]&&rows()[i].querySelector('.src');
+const coarse=matchMedia('(pointer:coarse)').matches;
+let phoneKb=false, padOpen=true;
+function inputModes(){ const m=coarse&&padOpen&&!phoneKb?'none':'text'; document.querySelectorAll('.src').forEach(i=>i.inputMode=m); }
+
+function build(){
+  const ol=$('lines'); ol.textContent='';
+  cur.lines.forEach((text,i)=>{
+    const li=document.createElement('li'); li.className='row';
+    li.innerHTML='<button class="num" title="Insert this line’s result"></button><div class="body"><input class="src" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="1000"><div class="line2"><div class="pretty"></div><div class="out"></div></div></div><div class="tools"><button data-do="up" aria-label="Move line up">▲</button><button data-do="del" aria-label="Delete line">✕</button><button data-do="down" aria-label="Move line down">▼</button></div>';
+    li.querySelector('.num').textContent=i+1;
+    const inp=li.querySelector('.src');
+    inp.value=text; inp.setAttribute('aria-label','Line '+(i+1));
+    if(i===0&&cur.lines.length===1) inp.placeholder='Type an expression, e.g. 2sin(30) + sqrt(16)';
+    ol.appendChild(li);
+  });
+  inputModes(); markFocus();
+}
+function markFocus(){ [...rows()].forEach((r,i)=>r.classList.toggle('focus',i===focusIdx)); }
+function focusLine(i,pos){
+  focusIdx=Math.max(0,Math.min(cur.lines.length-1,i));
+  const inp=inputAt(focusIdx); inp.focus();
+  const at=pos===undefined?inp.value.length:pos; inp.setSelectionRange(at,at); markFocus();
+}
+function evaluate(){
+  outs=Engine.run(cur.lines,cur.config.angle);
+  outs.forEach((o,i)=>{
+    const r=rows()[i]; if(!r) return;
+    r.classList.toggle('note',cur.lines[i].trim().startsWith('#'));
+    const p=r.querySelector('.pretty');
+    let h=Engine.pretty(o);
+    // show a typeset preview only when it reads differently from what was typed
+    if(!/class="(fr|rad|ref)"|<su[pb]>|[π√θλμ|]/.test(h)) h='';
+    p.innerHTML=h; p.hidden=!h;
+    const out=r.querySelector('.out');
+    let x='';
+    if(o.error) x='<span class="err">'+esc(o.error)+'</span>';
+    else if(o.value!==null&&!o.trivial){
+      const f=Engine.format(o.value,cur.config);
+      if(cur.config.fractions&&!Number.isInteger(o.value)&&Math.abs(o.value)<1e9){
+        const q=Engine.fraction(o.value,10000);
+        if(q&&q[1]>1) x+='<span class="frac-res pretty"><span class="fr"><span>'+String(q[0]).replace('-','−')+'</span><span>'+q[1]+'</span></span></span>';
+      }
+      x+='<button class="res" data-copy="'+esc(f.text)+'" title="Copy">= '+f.html+'</button>';
+    } else if(o.defined) x='<span class="frac-res">function saved</span>';
+    out.innerHTML=x;
+  });
+}
+function onEdit(i,value){
+  cur.lines[i]=value; changed(); recordSoon();
+}
+// Rewrite $n references after lines are added, removed or reordered.
+function restructure(order){
+  const where=new Map(); order.forEach((old,now)=>{ if(old!==null) where.set(old,now); });
+  const n=cur.lines.length;
+  const fix=s=>s.replace(/\$(\d+)/g,(m,d)=>{ const o=d-1; if(o<0||o>=n) return m; return where.has(o)?'$'+(where.get(o)+1):'$?'; });
+  cur.lines=order.map(old=>old===null?'':fix(cur.lines[old]));
+}
+function insertLine(at,text=''){
+  if(cur.lines.length>=500) return;
+  record();
+  const order=cur.lines.map((_,i)=>i); order.splice(at,0,null); restructure(order); cur.lines[at]=text;
+  build(); focusLine(at); changed(); record();
+}
+function removeLine(i){
+  record();
+  if(cur.lines.length===1) cur.lines=[''];
+  else { const order=cur.lines.map((_,k)=>k); order.splice(i,1); restructure(order); }
+  build(); focusLine(Math.max(0,i-1)); changed(); record();
+}
+function moveLine(i,d){
+  const j=i+d; if(j<0||j>=cur.lines.length) return;
+  record();
+  const order=cur.lines.map((_,k)=>k); [order[i],order[j]]=[order[j],order[i]]; restructure(order);
+  build(); focusLine(j); changed(); record();
+}
+function insert(text,back=0){
+  const inp=inputAt(focusIdx); if(!inp) return;
+  if(document.activeElement!==inp) inp.focus();
+  let a=inp.selectionStart, b=inp.selectionEnd;
+  if(!inp.value && focusIdx>0 && /^[+*\/^]/.test(text) && outs.slice(0,focusIdx).some(o=>o.value!==null)) text='ans'+text;
+  if(a!==b && back){ const sel=inp.value.slice(a,b); text=text.slice(0,-back)+sel+text.slice(-back); }
+  inp.setRangeText(text,a,b,'end');
+  if(back&&a===b){ const p=inp.selectionStart-back; inp.setSelectionRange(p,p); }
+  onEdit(focusIdx,inp.value);
+}
+
+$('lines').addEventListener('focusin',e=>{
+  if(!e.target.classList.contains('src')) return;
+  focusIdx=[...rows()].indexOf(e.target.closest('.row')); markFocus();
+});
+$('lines').addEventListener('input',e=>{
+  const inp=e.target, i=[...rows()].indexOf(inp.closest('.row'));
+  if(i>0 && /^[+*\/^]$/.test(inp.value) && outs.slice(0,i).some(o=>o.value!==null)) inp.value='ans'+inp.value;
+  onEdit(i,inp.value);
+});
+$('lines').addEventListener('keydown',e=>{
+  if(!e.target.classList.contains('src')||e.isComposing) return;
+  const i=focusIdx, inp=e.target;
+  if(e.key==='Enter'){ e.preventDefault(); insertLine(i+1); }
+  else if(e.key==='Backspace'&&!inp.value&&cur.lines.length>1){ e.preventDefault(); removeLine(i); }
+  else if(e.key==='ArrowUp'||e.key==='ArrowDown'){
+    e.preventDefault(); const d=e.key==='ArrowUp'?-1:1;
+    if(e.altKey) moveLine(i,d); else focusLine(i+d);
+  }
+});
+const keepFocus=e=>{ if(e.target.closest('button')) e.preventDefault(); };
+$('lines').addEventListener('mousedown',keepFocus);
+$('lines').addEventListener('click',e=>{
+  const row=e.target.closest('.row'); if(!row) return;
+  const i=[...rows()].indexOf(row), b=e.target.closest('button');
+  if(!b){ if(!e.target.classList.contains('src')) focusLine(i); return; }
+  if(b.classList.contains('num')){
+    if(focusIdx>i) { insert('$'+(i+1)); }
+    else focusLine(i);
+  } else if(b.classList.contains('res')) copy(b.dataset.copy,'Copied '+b.dataset.copy);
+  else if(b.dataset.do==='del') removeLine(i);
+  else if(b.dataset.do==='up') moveLine(i,-1);
+  else moveLine(i,1);
+});
+$('addRow').onclick=()=>insertLine(cur.lines.length);
+
+/* ---------- keypad ---------- */
+const K=(label,ins,back=0,cls='')=>({label,ins,back,cls});
+const D=n=>K(n,n,0,'d');
+const F=(label,name)=>K(label,(name||label)+'()',1);
+const PADS={
+ main:[K('a²','^2'),K('aᵇ','^'),F('√','sqrt'),K('ⁿ√','nthroot(,)',2), D('7'),D('8'),D('9'),K('÷','/',0,'o'), K('⌫',{act:'back'}),
+   K('(','('),K(')',')'),K('|a|','||',1),K(',',','), D('4'),D('5'),D('6'),K('×','*',0,'o'), K('←',{act:'left'}),
+   K('π','pi'),K('e','e'),K('%','%'),K('n!','!'), D('1'),D('2'),D('3'),K('−','-',0,'o'), K('→',{act:'right'}),
+   K('ans','ans'),K('=',' = '),K('x','x'),K('EXP','E'), D('0'),D('.'),K('°','°'),K('+','+',0,'o'), K('↵',{act:'enter'},0,'go')],
+ fn:[F('sin'),F('cos'),F('tan'),F('ln'),F('log'),
+   F('sin⁻¹','asin'),F('cos⁻¹','acos'),F('tan⁻¹','atan'),K('eˣ','e^'),K('logₐ','log_'),
+   F('sinh'),F('cosh'),F('tanh'),K('10ˣ','10^'),F('∛','cbrt'),
+   K('nCr','nCr(,)',2),K('nPr','nPr(,)',2),K('mod','mod(,)',2),F('gcd'),F('lcm'),
+   F('floor'),F('ceil'),F('round'),F('sign'),F('abs'),
+   F('mean'),F('median'),F('total'),F('stdev'),F('stdevp'),
+   F('min'),F('max'),F('var'),K('⌫',{act:'back'}),K('↵',{act:'enter'},0,'go')],
+ abc:[...'abcdefghijklmnopqrstuvwxyz'].map(c=>K(c,c)).concat([...'ABVXY'].map(c=>K(c,c)),
+   [K('θ','theta'),K('λ','lambda'),K('μ','mu'),K('_','_'),K('=',' = '),K('#','# '),K(',',','),K('⌫',{act:'back'}),K('↵',{act:'enter'},0,'go')])
+};
+let tab='main';
+function buildPad(){
+  const k=$('keys'); k.className=tab; k.textContent='';
+  PADS[tab].forEach((key,n)=>{
+    const b=document.createElement('button'); b.textContent=key.label; b.className=key.cls; b.dataset.n=n;
+    if(key.ins.act) b.setAttribute('aria-label',{back:'Backspace',left:'Cursor left',right:'Cursor right',enter:'New line'}[key.ins.act]);
+    k.appendChild(b);
+  });
+}
+function act(a){
+  const inp=inputAt(focusIdx);
+  if(a==='enter') return insertLine(focusIdx+1);
+  inp.focus();
+  const s=inp.selectionStart, e=inp.selectionEnd;
+  if(a==='back'){
+    if(!inp.value&&cur.lines.length>1) return removeLine(focusIdx);
+    inp.setRangeText('',s===e?Math.max(0,s-1):s,e,'end'); onEdit(focusIdx,inp.value);
+  } else {
+    const p=Math.max(0,Math.min(inp.value.length,a==='left'?s-1:e+1)); inp.setSelectionRange(p,p);
+  }
+}
+$('pad').addEventListener('mousedown',keepFocus);
+$('keys').addEventListener('click',e=>{
+  const b=e.target.closest('button'); if(!b) return;
+  const key=PADS[tab][b.dataset.n];
+  if(key.ins.act) act(key.ins.act); else insert(key.ins,key.back);
+});
+$('padbar').addEventListener('click',e=>{
+  const b=e.target.closest('button'); if(!b) return;
+  if(b.dataset.tab){ tab=b.dataset.tab; padOpen=true; applyPad(); buildPad(); document.querySelectorAll('[data-tab]').forEach(x=>x.classList.toggle('on',x===b)); }
+  else if(b.dataset.angle) setCfg('angle',b.dataset.angle);
+});
+function applyPad(){ $('keys').hidden=!padOpen; $('padBtn').textContent=padOpen?'Hide keys':'Show keys'; $('padBtn').setAttribute('aria-expanded',padOpen); inputModes(); }
+$('padBtn').onclick=()=>{ padOpen=!padOpen; applyPad(); };
+$('kbBtn').hidden=!coarse;
+$('kbBtn').onclick=()=>{ phoneKb=!phoneKb; $('kbBtn').classList.toggle('on',phoneKb); inputModes(); const i=inputAt(focusIdx); i.blur(); i.focus(); };
+$('undoBtn').onclick=undo; $('redoBtn').onclick=redo;
+
+/* ---------- settings ---------- */
+function syncConfig(){
+  const c=cur.config;
+  $('cAngle').value=c.angle; $('cFormat').value=c.format; $('cDigits').value=c.digits;
+  $('cFrac').checked=c.fractions; $('cGroup').checked=c.group;
+  $('cDigitsLbl').textContent=c.format==='fixed'?'Decimal places':'Significant digits';
+  document.querySelectorAll('[data-angle]').forEach(b=>{ b.classList.toggle('on',b.dataset.angle===c.angle); b.setAttribute('aria-pressed',b.dataset.angle===c.angle); });
+}
+function setCfg(k,v){ record(); cur.config[k]=v; syncConfig(); changed(); record(); }
+$('cAngle').onchange=e=>setCfg('angle',e.target.value);
+$('cFormat').onchange=e=>{ record(); cur.config.format=e.target.value; if(e.target.value==='fixed'&&cur.config.digits>10) cur.config.digits=4; if(e.target.value!=='fixed'&&cur.config.digits<1) cur.config.digits=6; syncConfig(); changed(); record(); };
+$('cDigits').onchange=e=>{ const v=parseInt(e.target.value,10); setCfg('digits',Number.isFinite(v)?Math.max(cur.config.format==='fixed'?0:1,Math.min(15,v)):cur.config.digits); };
+$('cFrac').onchange=e=>setCfg('fractions',e.target.checked);
+$('cGroup').onchange=e=>setCfg('group',e.target.checked);
+$('cfgBtn').onclick=()=>{ $('cfg').hidden=!$('cfg').hidden; $('cfgBtn').setAttribute('aria-expanded',!$('cfg').hidden); };
+function theme(v){ if(v) document.documentElement.dataset.theme=v; else delete document.documentElement.dataset.theme; }
+$('cTheme').value=read('chaincalc.theme','')||''; theme($('cTheme').value);
+$('cTheme').onchange=e=>{ write('chaincalc.theme',e.target.value); theme(e.target.value); };
+$('name').oninput=e=>{ cur.name=e.target.value; changed(); };
+$('name').onkeydown=e=>{ if(e.key==='Enter') focusLine(focusIdx); };
+
+/* ---------- saving and opening ---------- */
+let toastTimer;
+function toast(m){ const t=$('toast'); t.textContent=m; t.hidden=false; clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.hidden=true,2600); }
+async function copy(text,msg){ try{ await navigator.clipboard.writeText(text); toast(msg); }catch{ toast('Copying is blocked here'); } }
+
+function save(asCopy){
+  let name=cur.name.trim()||'Untitled';
+  if(asCopy){ name=(name+' copy').slice(0,80); cur.id=null; }
+  const old=cur.id&&saved[cur.id];
+  const stale=!!old&&content(old)!==baseline&&content(old)!==content(cur);
+  if(stale){ name=(name+' (this device)').slice(0,80); cur.id=null; }
+  cur.name=name; $('name').value=name;
+  if(!cur.id) cur.id=uid();
+  saved[cur.id]={id:cur.id,name,config:{...cur.config},lines:[...cur.lines],updated:Date.now(),synced:false,sha:saved[cur.id]&&saved[cur.id].sha};
+  tombs=tombs.filter(t=>t!==cur.id);
+  baseline=content(cur); persist(); changed(); renderList();
+  const stored=!!read('chaincalc.sheets',{})[cur.id];
+  toast(stale?'It changed elsewhere, so yours was saved as a copy':stored?'Saved “'+name+'”':cloud?'Saving to your account…':'Could not save here. Use Export.');
+  push(cur.id); ghSync();
+}
+function guard(next){
+  if(!isDirty()) return next();
+  const d=$('ask'); d.returnValue='cancel';
+  d.onclose=()=>{ if(d.returnValue==='save'){ save(); next(); } else if(d.returnValue==='discard') next(); };
+  d.showModal();
+}
+const drawer=on=>document.body.classList.toggle('drawer',on);
+$('menuBtn').onclick=()=>drawer(true);
+$('closeSide').onclick=$('scrim').onclick=()=>drawer(false);
+$('newBtn').onclick=()=>guard(()=>{ load(blank()); drawer(false); focusLine(0); });
+$('saveBtn').onclick=()=>save();
+$('copyBtn').onclick=$('dupBtn').onclick=()=>save(true);
+
+let sureId=null;
+function renderList(){
+  const ul=$('sheetList'); ul.textContent='';
+  const all=Object.values(saved).sort((a,b)=>b.updated-a.updated);
+  if(!all.length){ ul.innerHTML='<p>Nothing saved yet. Press Save to keep this worksheet and its settings.</p>'; return; }
+  for(const s of all){
+    const li=document.createElement('li'); if(s.id===cur.id) li.className='cur';
+    li.innerHTML='<button class="open"><b></b><small></small></button><button class="del" aria-label="Delete worksheet">✕</button>';
+    li.querySelector('b').textContent=s.name;
+    li.querySelector('small').textContent=s.lines.filter(l=>l.trim()).length+' lines · '+s.config.angle.toUpperCase()+' · '+new Date(s.updated).toLocaleDateString(undefined,{month:'short',day:'numeric'});
+    li.querySelector('.open').onclick=()=>guard(()=>{ load(saved[s.id]); renderList(); drawer(false); });
+    const del=li.querySelector('.del');
+    if(sureId===s.id){ del.textContent='Delete?'; del.classList.add('sure'); }
+    del.onclick=()=>{
+      if(sureId!==s.id){ sureId=s.id; renderList(); setTimeout(()=>{ if(sureId===s.id){sureId=null;renderList();} },3500); return; }
+      sureId=null; ghForget(s.id); delete saved[s.id]; tombs.push(s.id); persist(); unpush(s.id); ghSync();
+      if(cur.id===s.id){ cur.id=null; baseline=''; changed(); }
+      renderList();
+    };
+    ul.appendChild(li);
+  }
+}
+
+async function exportSheets(list,filename){
+  const data=JSON.stringify({app:'chaincalc',version:1,sheets:list.map(({synced,sha,...s})=>s)},null,2);
+  try{
+    if(window.claude&&window.claude.use){
+      const dl=await window.claude.use('downloads');
+      if(!dl) return copy(data,'Downloads are unavailable here. Copied the file contents instead.');
+      await dl.save({filename,data});
+    } else {
+      const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([data],{type:'application/json'})); a.download=filename; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+    }
+  }catch{ toast('Export did not finish'); }
+}
+const slug=s=>s.replace(/[^\p{L}\p{N}]+/gu,'-').replace(/^-|-$/g,'').slice(0,50)||'worksheet';
+$('expOne').onclick=()=>exportSheets([{id:cur.id,name:cur.name,config:cur.config,lines:cur.lines,updated:Date.now()}],slug(cur.name)+'.chaincalc.json');
+$('expAll').onclick=()=>{ const l=Object.values(saved); if(!l.length) return toast('Nothing saved yet'); exportSheets(l,'chaincalc-worksheets.json'); };
+$('impBtn').onclick=()=>$('impFile').click();
+$('impFile').onchange=async e=>{
+  const f=e.target.files[0]; e.target.value=''; if(!f) return;
+  try{
+    if(f.size>2e6) throw 0;
+    const j=JSON.parse(await f.text());
+    const list=(Array.isArray(j.sheets)?j.sheets:[j]).map(clean).filter(Boolean).slice(0,200);
+    if(!list.length) throw 0;
+    for(const s of list){
+      const same=s.id&&saved[s.id]&&content(saved[s.id])===content(s);
+      if(same) continue;
+      if(!s.id||saved[s.id]||tombs.includes(s.id)) s.id=uid();
+      saved[s.id]={...s,synced:false}; push(s.id);
+    }
+    persist(); renderList(); ghSync(); toast('Imported '+list.length+' worksheet'+(list.length>1?'s':''));
+  }catch{ toast('That file is not a Chaincalc export'); }
+};
+$('copyText').onclick=()=>{
+  const t=cur.lines.map((l,i)=>{ const o=outs[i]; return (i+1)+'. '+l+(o&&o.value!==null&&!o.trivial?'  →  '+Engine.format(o.value,cur.config).text:''); }).join('\n');
+  copy(cur.name+' ('+cur.config.angle.toUpperCase()+')\n'+t,'Copied worksheet');
+};
+
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape') drawer(false);
+  if(!(e.ctrlKey||e.metaKey)||document.querySelector('dialog[open]')) return;
+  const k=e.key.toLowerCase();
+  if(k==='s'){ e.preventDefault(); save(); }
+  else if((k==='z'||k==='y')&&e.target.id!=='name'){ e.preventDefault(); (k==='y'||e.shiftKey)?redo():undo(); }
+});
+
+/* ---------- GitHub sync: one JSON file per worksheet (only for a self-hosted copy) ---------- */
+let gh=read('chaincalc.github',null);
+let ghDeleted=read('chaincalc.ghdeleted',{});   // id -> remote version that was deleted here
+let ghBusy=false, ghAgain=false, ghLast=0;
+const ghKeep=()=>write('chaincalc.ghdeleted',ghDeleted);
+function ghForget(id){ if(saved[id]&&(saved[id].sha||gh)){ ghDeleted[id]=saved[id].sha||''; ghKeep(); } }
+async function ghApi(cfg,path,method='GET',body){
+  const q=method==='GET'&&cfg.branch&&path?'?ref='+encodeURIComponent(cfg.branch):'';
+  const res=await fetch('https://api.github.com/repos/'+cfg.repo+path+q,{method,cache:'no-store',
+    headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+cfg.token},
+    body:body?JSON.stringify(cfg.branch?{...body,branch:cfg.branch}:body):undefined});
+  if(!res.ok){ const e=new Error('GitHub error '+res.status); e.status=res.status; throw e; }
+  return res.json();
+}
+const toB64=t=>{ let b=''; for(const c of new TextEncoder().encode(t)) b+=String.fromCharCode(c); return btoa(b); };
+const fromB64=t=>new TextDecoder().decode(Uint8Array.from(atob(t.replace(/\s/g,'')),c=>c.charCodeAt(0)));
+const fileOf=id=>'/contents/worksheets/'+id+'.json';
+async function ghRead(cfg,id){
+  const f=await ghApi(cfg,fileOf(id));
+  let s=null; try{ s=clean({...JSON.parse(fromB64(f.content)),id}); }catch{}
+  return {sheet:s,sha:f.sha};
+}
+async function ghPut(cfg,id,sha){
+  const mine=saved[id]; if(!mine) return;
+  const {synced,sha:_,...data}=mine;
+  const res=await ghApi(cfg,fileOf(id),'PUT',{message:(sha?'Update ':'Add ')+data.name,content:toB64(JSON.stringify(data,null,2)+'\n'),sha});
+  if(cfg!==gh) return;
+  if(saved[id]){ saved[id].sha=res.content.sha; if(saved[id]===mine) mine.synced=true; else ghAgain=true; }
+  else if(ghDeleted[id]!==undefined){ ghDeleted[id]=res.content.sha; ghKeep(); ghAgain=true; }
+  persist();
+}
+function askClash(name){
+  return new Promise(done=>{
+    const d=$('clash'); d.returnValue='';
+    d.querySelector('p').textContent='“'+name+'” was changed both here and on GitHub. Which do you want to keep?';
+    d.onclose=()=>done(d.returnValue); d.showModal();
+  });
+}
+async function ghPass(cfg){
+  await ghApi(cfg,'');   // fails clearly if the repository or token is wrong
+  let list=[];
+  try{ list=await ghApi(cfg,'/contents/worksheets'); }catch(e){ if(e.status!==404) throw e; }
+  const remote=new Map(list.filter(f=>f.type==='file'&&/^[A-Za-z0-9_-]{1,60}\.json$/.test(f.name)).map(f=>[f.name.slice(0,-5),f.sha]));
+  for(const [id,sha] of remote){
+    if(cfg!==gh) return;
+    if(ghDeleted[id]!==undefined){
+      if(ghDeleted[id]===sha){ await ghApi(cfg,fileOf(id),'DELETE',{message:'Delete worksheet '+id,sha}); delete ghDeleted[id]; ghKeep(); continue; }
+      delete ghDeleted[id]; ghKeep();   // edited elsewhere after the delete: bring it back
+    }
+    let mine=saved[id];
+    if(mine&&mine.sha===sha){ if(!mine.synced) await ghPut(cfg,id,sha); continue; }
+    const theirs=await ghRead(cfg,id);
+    if(saved[id]!==mine){ ghAgain=true; continue; }
+    if(!theirs.sheet) continue;
+    const take=()=>{ saved[id]={...theirs.sheet,synced:true,sha:theirs.sha}; };
+    if(!mine||mine.synced) take();
+    else if(content(mine)===content(theirs.sheet)){ mine.sha=theirs.sha; mine.synced=true; }
+    else {
+      const pick=await askClash(mine.name);
+      if(saved[id]!==mine){ ghAgain=true; continue; }
+      if(pick==='mine') await ghPut(cfg,id,theirs.sha);
+      else if(pick==='theirs') take();
+      else if(pick==='both'){
+        const copyId=uid();
+        saved[copyId]={...mine,id:copyId,name:(mine.name+' (this device)').slice(0,80),sha:undefined};
+        take(); persist(); await ghPut(cfg,copyId);
+      }
+    }
+    persist();
+  }
+  for(const id of Object.keys(saved)){
+    if(cfg!==gh) return;
+    const mine=saved[id]; if(!mine||remote.has(id)) continue;
+    if(mine.sha&&mine.synced){
+      // confirm it is really gone before removing the local copy
+      try{ await ghApi(cfg,fileOf(id)); ghAgain=true; }
+      catch(e){ if(e.status!==404) throw e; if(saved[id]===mine) delete saved[id]; }
+    } else await ghPut(cfg,id);
+  }
+  for(const id of Object.keys(ghDeleted)) if(!remote.has(id)) delete ghDeleted[id];
+  ghKeep(); persist();
+}
+async function ghSync(){
+  if(!gh||window.claude) return;
+  if(ghBusy){ ghAgain=true; return; }
+  ghBusy=true; storeNote('Syncing with GitHub…');
+  let tries=0;
+  try{
+    do{
+      ghAgain=false;
+      try{ await ghPass(gh); }
+      catch(e){ if((e.status===409||e.status===422)&&tries<3) ghAgain=true; else throw e; }
+    }while(ghAgain&&gh&&++tries<4);
+    ghLast=Date.now();
+    if(gh) storeNote('Synced with '+gh.repo+' at '+new Date().toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'})+'.');
+  }catch(e){
+    const why={401:'The token was rejected or has expired.',403:'GitHub refused. Check the token’s Contents permission, or wait if rate limited.',404:'Repository or branch not found, or the token cannot access it.'}[e.status]
+      ||(e.status?e.message+'.':'Cannot reach GitHub.');
+    storeNote('Not synced. '+why+' Saves are kept in this browser.'); toast('GitHub sync failed. '+why);
+  }
+  ghBusy=false;
+  if(cur.id&&!saved[cur.id]){ cur.id=null; baseline=''; changed(); }
+  followRemote(); renderList();
+}
+function ghSetup(){
+  if(window.claude) return;   // the Claude-hosted page cannot reach GitHub
+  $('ghBtn').hidden=false;
+  $('ghBtn').onclick=()=>{
+    $('ghRepo').value=gh?gh.repo:''; $('ghToken').value=gh?gh.token:''; $('ghBranch').value=gh?gh.branch:'';
+    $('ghOff').hidden=!gh; $('ghDlg').returnValue='cancel'; $('ghDlg').showModal();
+  };
+  $('ghDlg').onclose=()=>{
+    const v=$('ghDlg').returnValue;
+    if(v==='off'){ gh=null; try{localStorage.removeItem('chaincalc.github');}catch{} storeNote('Saved worksheets stay in this browser.'); return; }
+    if(v!=='save') return;
+    const repo=$('ghRepo').value.trim().replace(/^https:\/\/github\.com\//,'').replace(/(\.git)?\/?$/,'');
+    const token=$('ghToken').value.trim(), branch=$('ghBranch').value.trim();
+    if(!/^[\w.-]+\/[\w.-]+$/.test(repo)||!token) return toast('Enter the repository as owner/name, and a token');
+    const target=repo+'#'+branch;
+    if(read('chaincalc.ghtarget','')!==target){   // a different destination: forget old version ids
+      for(const s of Object.values(saved)){ delete s.sha; s.synced=false; }
+      ghDeleted={}; ghKeep(); persist(); write('chaincalc.ghtarget',target);
+    }
+    gh={repo,token,branch}; write('chaincalc.github',gh); ghSync();
+  };
+  const refresh=()=>{ if(!document.hidden&&Date.now()-ghLast>30000&&!document.querySelector('dialog[open]')) ghSync(); };
+  addEventListener('focus',refresh); document.addEventListener('visibilitychange',refresh);
+  addEventListener('online',()=>ghSync());
+  addEventListener('storage',e=>{   // another tab of this app changed something
+    if(e.key==='chaincalc.sheets'){ saved=read('chaincalc.sheets',{}); followRemote(); renderList(); }
+    if(e.key==='chaincalc.ghdeleted') ghDeleted=read('chaincalc.ghdeleted',{});
+    if(e.key==='chaincalc.github') gh=read('chaincalc.github',null);
+  });
+  ghSync();
+}
+
+/* ---------- start ---------- */
+function start(hot){
+  const draft=(hot&&hot.cur)?hot:read('chaincalc.draft',null);
+  const d=draft&&clean(draft.cur);
+  buildPad();
+  if(d) load(d,String(draft.baseline));
+  else { const ex=clean(EXAMPLE); load(ex); }
+  renderList(); applyPad();
+  if(!coarse) focusLine(cur.lines.length-1);
+  connect(); ghSetup();
+}
+window.claude?.hot?.snapshot?.(()=>({cur,baseline}));
+if(window.claude?.hot?.ready) window.claude.hot.ready(start); else start(window.claude?.hot?.data??{});
+})();
+</script>
+</body>
+</html>
